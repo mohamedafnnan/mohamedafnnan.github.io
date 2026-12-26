@@ -2335,27 +2335,30 @@ document.addEventListener('DOMContentLoaded', async function() {
 
   /* Hover-intent open/close for top-left .mnuBtn & #sideNav drawer */
   (function initMenuHover() {
-    function installMenuFadeStyle() {
-      var el = document.getElementById('menu-fade-final');
-      if (!el) { el = document.createElement('style'); el.id = 'menu-fade-final'; }
-      el.textContent = "html body .mnuBtn{transition:transform .2s cubic-bezier(.22,1.2,.36,1),box-shadow .2s ease,background-color .18s ease!important}html body .mnuBtn:hover,html.menu-open body .mnuBtn{transform:translate(-2px,-2px) rotate(-1.5deg)!important;box-shadow:6px 6px 0 #FF4655!important}html body nav#sideNav.nv,html body nav#sideNav.nv.sidebar-detached{animation:none!important;transform:translate3d(-28px,0,0)!important;opacity:0!important;visibility:hidden!important;transition:opacity .42s ease-in-out,transform .42s ease-in-out,visibility 0s .36s!important;will-change:transform,opacity}html.menu-open body nav#sideNav.nv,html.menu-open body nav#sideNav.nv.sidebar-detached{transform:translate3d(0,0,0)!important;opacity:1!important;visibility:visible!important;transition:opacity .42s ease-in-out,transform .42s ease-in-out,visibility 0s!important}html body nav#sideNav.nv .nb,html body nav#sideNav.nv .sidebar-close{opacity:0!important;transform:translate3d(-14px,0,0)!important;transition:opacity .42s ease-in-out,transform .32s ease-in-out,box-shadow .18s ease,background-color .18s ease!important;will-change:transform,opacity}html.menu-open body nav#sideNav.nv .nb,html.menu-open body nav#sideNav.nv .sidebar-close{opacity:1!important;transform:translate3d(0,0,0)!important}html.menu-open body nav#sideNav.nv .nb:hover,html.menu-open body nav#sideNav.nv .nb:focus-visible{transform:translate3d(6px,-2px,0) rotate(-.5deg)!important;box-shadow:6px 6px 0 #FF4655!important;transition-delay:0ms!important}html.menu-open body nav#sideNav.nv>:nth-child(1){transition-delay:0ms!important}html.menu-open body nav#sideNav.nv>:nth-child(2){transition-delay:34ms!important}html.menu-open body nav#sideNav.nv>:nth-child(3){transition-delay:68ms!important}html.menu-open body nav#sideNav.nv>:nth-child(4){transition-delay:102ms!important}html.menu-open body nav#sideNav.nv>:nth-child(5){transition-delay:136ms!important}html.menu-open body nav#sideNav.nv>:nth-child(6){transition-delay:170ms!important}html.menu-open body nav#sideNav.nv>:nth-child(7){transition-delay:204ms!important}html.menu-open body nav#sideNav.nv>:nth-child(8){transition-delay:238ms!important}html.menu-open body nav#sideNav.nv>:nth-child(9){transition-delay:272ms!important}html.menu-open body nav#sideNav.nv>:nth-child(10){transition-delay:306ms!important}html.menu-open body nav#sideNav.nv>:nth-child(11){transition-delay:340ms!important}html.menu-open body nav#sideNav.nv>:nth-child(12){transition-delay:374ms!important}html.menu-open body nav#sideNav.nv>:nth-child(13){transition-delay:408ms!important}html.menu-open body nav#sideNav.nv>:nth-child(14){transition-delay:442ms!important}@media(prefers-reduced-motion:reduce){html body .mnuBtn,html body nav#sideNav.nv,html body nav#sideNav.nv.sidebar-detached,html body nav#sideNav.nv .nb,html body nav#sideNav.nv .sidebar-close{transition:none!important;transform:none!important}}";
-      (document.head || document.documentElement).appendChild(el);
-    }
-    installMenuFadeStyle();
-    window.addEventListener('load', installMenuFadeStyle);
-    setTimeout(installMenuFadeStyle, 800);
-    setTimeout(installMenuFadeStyle, 2500);
     var closeTimer = 0;
     var openTimer = 0;
-    var pinned = false;
+    var lastX = -9999;
+    var lastY = -9999;
+    var suppressedUntilLeave = false;
+
     function getBtn() { return document.querySelector('.mnuBtn'); }
     function getNav() { return document.getElementById('sideNav'); }
+    function isOpen() { return document.documentElement.classList.contains('menu-open'); }
     function setMenu(open) {
       document.documentElement.classList.toggle('menu-open', open);
       var b = getBtn();
       if (b) b.setAttribute('aria-expanded', String(open));
     }
-    function isInsideMenu(el) {
+    function inRect(el, x, y, pad) {
+      if (!el) return false;
+      var r = el.getBoundingClientRect();
+      if (!r.width && !r.height) return false;
+      return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+    }
+    function isPointerInMenu(x, y) {
+      return inRect(getBtn(), x, y, 8) || (isOpen() && inRect(getNav(), x, y, 10));
+    }
+    function isInsideMenuEl(el) {
       if (!el || !el.closest) return false;
       return !!(el.closest('.mnuBtn') || el.closest('#sideNav'));
     }
@@ -2366,34 +2369,65 @@ document.addEventListener('DOMContentLoaded', async function() {
       if (openTimer) { clearTimeout(openTimer); openTimer = 0; }
     }
     function scheduleClose() {
-      cancelClose();
-      if (pinned) return;
+      if (closeTimer || !isOpen()) return;
       closeTimer = setTimeout(function () {
         closeTimer = 0;
-        if (!pinned) setMenu(false);
-      }, 260);
+        if (isOpen() && !isPointerInMenu(lastX, lastY)) {
+          setMenu(false);
+        }
+      }, 220);
     }
+
+    document.addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'touch') return;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      var overBtn = inRect(getBtn(), lastX, lastY, 4);
+      var inside = overBtn || (isOpen() && inRect(getNav(), lastX, lastY, 10));
+      if (inside) {
+        cancelClose();
+        if (overBtn && !isOpen() && !suppressedUntilLeave && !openTimer) {
+          openTimer = setTimeout(function () {
+            openTimer = 0;
+            if (!isOpen() && !suppressedUntilLeave && inRect(getBtn(), lastX, lastY, 8)) {
+              setMenu(true);
+            }
+          }, 90);
+        }
+      } else {
+        suppressedUntilLeave = false;
+        cancelOpen();
+        if (isOpen()) scheduleClose();
+      }
+    }, { capture: true, passive: true });
 
     document.addEventListener('pointerover', function (e) {
       if (e.pointerType === 'touch') return;
-      if (isInsideMenu(e.target)) {
-        cancelClose();
-        if (e.target.closest && e.target.closest('.mnuBtn') && !document.documentElement.classList.contains('menu-open') && !openTimer) {
-          openTimer = setTimeout(function () {
-            openTimer = 0;
-            setMenu(true);
-          }, 110);
-        }
-      }
+      if (isInsideMenuEl(e.target)) cancelClose();
     }, true);
 
     document.addEventListener('pointerout', function (e) {
       if (e.pointerType === 'touch') return;
-      if (isInsideMenu(e.target) && !isInsideMenu(e.relatedTarget)) {
+      if (isInsideMenuEl(e.target) && !isInsideMenuEl(e.relatedTarget)) {
         cancelOpen();
         scheduleClose();
       }
     }, true);
+
+    document.documentElement.addEventListener('mouseleave', function () {
+      lastX = -9999;
+      lastY = -9999;
+      suppressedUntilLeave = false;
+      cancelOpen();
+      scheduleClose();
+    });
+
+    window.addEventListener('blur', function () {
+      lastX = -9999;
+      lastY = -9999;
+      cancelOpen();
+      if (isOpen()) setMenu(false);
+    });
 
     document.addEventListener('click', function (e) {
       var t = e.target;
@@ -2402,20 +2436,27 @@ document.addEventListener('DOMContentLoaded', async function() {
         cancelOpen();
         cancelClose();
         setTimeout(function () {
-          pinned = document.documentElement.classList.contains('menu-open');
+          suppressedUntilLeave = !isOpen();
         }, 0);
         return;
       }
       if (t.closest('#sideNav .sidebar-close') || t.closest('#sideNav .nb')) {
-        pinned = false;
+        suppressedUntilLeave = true;
+        cancelOpen();
         cancelClose();
         setTimeout(function () { setMenu(false); }, 0);
+        return;
+      }
+      if (isOpen() && !isInsideMenuEl(t)) {
+        cancelOpen();
+        cancelClose();
+        setMenu(false);
       }
     }, true);
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && document.documentElement.classList.contains('menu-open') && !document.querySelector('.web-log-modal') && !document.querySelector('#archive-image-lightbox.is-open')) {
-        pinned = false;
+      if (e.key === 'Escape' && isOpen() && !document.querySelector('.web-log-modal') && !document.querySelector('#archive-image-lightbox.is-open')) {
+        cancelOpen();
         cancelClose();
         setMenu(false);
       }
